@@ -28,11 +28,11 @@ Empfohlene Ladereihenfolge:
 
 Die Generator-Runtime trägt
 `schema: 'schullia-course-generator'`, `version: 1` und das gemeinsame
-Runtime-Release `release: '1.0.10'`. Der Katalog trägt
+Runtime-Release `release: '1.0.11'`. Der Katalog trägt
 `schema: 'schullia-course-catalog'` und `version: 1`.
 
 Alle eigenen, von `index.html` und `course.html` geladenen Runtime-Scripts tragen
-denselben Cache-Parameter `?v=1.0.10`; der gepinnte Codec trägt
+denselben Cache-Parameter `?v=1.0.11`; der gepinnte Codec trägt
 `?v=0.8.2`. Auch
 `buildDirectCourseUrl(...)` versieht `course.html` damit; das Kursmanifest
 bleibt ausschließlich im Hash.
@@ -143,7 +143,7 @@ verschiedene Aufgaben-URLs enthalten.
 Optionale `grade`- und `schoolType`-Felder werden vom Launcher validiert und
 in den erzeugten Kurskopf übernommen, beispielsweise als
 `tags: Mathematik, Klasse 7, Gymnasium`. Dadurch bleibt der explizite Kontext
-auch für das erneut enthaltene `@Lernpfad` erhalten.
+auch für das erneut enthaltene `@MathePfad` erhalten.
 
 Die sichtbaren Angebote heißen „Grundlagen wiederholen“, „Weitere Übungen“
 und „Vertiefungen“; die stabilen Manifestwerte ändern sich dadurch nicht. Die
@@ -154,9 +154,9 @@ einen verständlichen Kurs-Infotext, der zum Angebot und gewählten Thema passt.
 
 `course.html` lädt die gemeinsamen Runtime-Scripts, entfernt Freeze-Importe
 und ersetzt alle aus Aufgaben geerbten MathPath-README-Importe durch genau den
-cache-stabilen Import `README.md?v=0.0.24`. Der Direktkurs setzt den Lernpfad ausdrücklich auf
+cache-stabilen Import `README.md?v=0.0.26`. Der Direktkurs setzt den Lernpfad ausdrücklich auf
 `mode: Presentation`, ergänzt `lernpfad-level` und hängt eine Abschlussfolie
-mit `@Lernpfad` an. Danach wird der Quelltext mit dem lokal ausgelieferten
+mit `@MathePfad` an. Danach wird der Quelltext mit dem lokal ausgelieferten
 `fflate` 0.8.2 und dem vollständig festgelegten Optionssatz
 `{ level: 6, mem: 8, mtime: 0 }` gzip-komprimiert und
 als LiaScript-Data-URI direkt im offiziellen

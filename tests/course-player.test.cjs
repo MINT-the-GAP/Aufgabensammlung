@@ -202,7 +202,7 @@ async function main() {
   assert.ok(learningSource.indexOf('Hier findest du vier weitere Aufgaben') < learningTaskOffset)
   assert.ok(learningSource.indexOf('[Tutorial öffnen](https://liascript.github.io/course/?https://raw.githubusercontent.com/MINT-the-GAP/Aufgabensammlung/refs/heads/main/Repetitorium/Erklaerungen/00_00_00_Tutorial.md)') < learningTaskOffset)
   assert.equal((learningSource.slice(0, learningTaskOffset).match(/^---$/gm) || []).length, 8)
-  assert.ok(learningSource.trim().endsWith('# Dein weiterer Lernpfad\n\n@Lernpfad'))
+  assert.ok(learningSource.trim().endsWith('# Dein weiterer Lernpfad\n\n@MathePfad'))
   learning.dispatch('pagehide')
 
   const legacyLauncher = harness({

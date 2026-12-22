@@ -33,11 +33,11 @@ const catalog = {
 async function main() {
   assert.equal(generator.schema, 'schullia-course-generator')
   assert.equal(generator.version, 1)
-  assert.equal(generator.release, '1.0.10')
-  assert.equal(generator.mathPathRelease, '0.0.24')
+  assert.equal(generator.release, '1.0.11')
+  assert.equal(generator.mathPathRelease, '0.0.26')
   assert.equal(
     generator.mathPathImport,
-    'https://raw.githubusercontent.com/MINT-the-GAP/lia-mathpath/refs/heads/master/README.md?v=0.0.24'
+    'https://raw.githubusercontent.com/MINT-the-GAP/lia-mathpath/refs/heads/master/README.md?v=0.0.26'
   )
   assert.equal(generator.validateCatalog(catalog), catalog)
   assert.throws(
@@ -318,12 +318,12 @@ async function main() {
   assert.ok(sharedSource.includes(firstBody), 'Backticks, Komma-Tags und BE=0 bytegetreu erhalten')
   assert.ok(sharedSource.includes(secondBody), 'Backticks, Komma-Tags und Teilpunkte bytegetreu erhalten')
   assert.equal((sharedSource.match(/\[\[\?\]\] @Explain/g) || []).length, 2)
-  assert.equal((sharedSource.match(/^@Lernpfad\s*$/gm) || []).length, 1)
+  assert.equal((sharedSource.match(/^@MathePfad\s*$/gm) || []).length, 1)
   const firstTaskOffset = sharedSource.indexOf(firstBody)
   assert.ok(firstTaskOffset > sharedSource.indexOf('Hier findest du vier weitere Aufgaben'))
   assert.ok(firstTaskOffset > sharedSource.indexOf('[Tutorial öffnen](' + tutorialUrl + ')'))
   assert.equal((sharedSource.slice(0, firstTaskOffset).match(/^---$/gm) || []).length, 8)
-  assert.ok(sharedSource.trim().endsWith('# Dein weiterer Lernpfad\n\n@Lernpfad'))
+  assert.ok(sharedSource.trim().endsWith('# Dein weiterer Lernpfad\n\n@MathePfad'))
 
   await assert.rejects(
     generator.loadDocuments([tasks[0]], { fetch: async () => ({ ok: false, status: 503 }) }),
