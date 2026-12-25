@@ -43,6 +43,7 @@ function buildSachsenCurriculum(file) {
   const themes = {}
   const lbCount = {}
   const lbTitles = {}
+  const optionalAreas = {}
   const classRanges = {}
   let currentSchool = null
 
@@ -98,10 +99,25 @@ function buildSachsenCurriculum(file) {
           (themes[currentSchool][classKey][key] || []).concat(themeList)
         )
       }
-    } else if (themeList.length) {
-      themes[currentSchool][classKey].extra = unique(
-        (themes[currentSchool][classKey].extra || []).concat(themeList)
-      )
+    } else {
+      const option = learningArea.match(/^(Wahlpflicht(?:bereich)?|Wahlbereich)\s+(\d+):\s*(.+)$/i)
+      if (option) {
+        const compulsoryChoice = option[1].toLowerCase().startsWith('wahlpflicht')
+        const group = compulsoryChoice ? 'wahlpflicht' : 'wahl'
+        optionalAreas[currentSchool] ??= {}
+        optionalAreas[currentSchool][classKey] ??= []
+        optionalAreas[currentSchool][classKey].push({
+          id: group + '-' + option[2],
+          label: (compulsoryChoice ? 'Wahlpflicht' : 'Wahlbereich') + ' ' + option[2] + ' · ' + option[3],
+          ...(compulsoryChoice && { choice: group }),
+          tags: themeList,
+        })
+      }
+      if (themeList.length) {
+        themes[currentSchool][classKey].extra = unique(
+          (themes[currentSchool][classKey].extra || []).concat(themeList)
+        )
+      }
     }
   })
 
@@ -115,6 +131,7 @@ function buildSachsenCurriculum(file) {
     classRanges,
     lbCount,
     lbTitles,
+    optionalAreas,
   }
 }
 

@@ -6,7 +6,7 @@
 })(typeof window === 'object' ? window : typeof globalThis === 'object' ? globalThis : this, function (root) {
   'use strict'
 
-  const RELEASE = '1.0.11'
+  const RELEASE = '1.0.21'
   const CATALOG_SCHEMA = 'schullia-course-catalog'
   const CATALOG_VERSION = 1
   const CURRICULUM_SCHEMA = 'schullia-sachsen-curriculum'
@@ -399,6 +399,232 @@
     return validateCatalog(catalog).tasks
   }
 
+  const lowerLevels = [
+    { id: 'esa', label: 'Erster allgemeinbildender Schulabschluss (ESA)' },
+    { id: 'msa', label: 'Mittlerer Schulabschluss (MSA)' },
+    { id: 'ahr', label: 'Anschluss an die Oberstufe (AHR)' },
+  ]
+  const upperLevels = [
+    { id: 'ga', label: 'Grundlegendes Anforderungsniveau' },
+    { id: 'ea', label: 'Erhöhtes Anforderungsniveau' },
+  ]
+
+  function regionalSchool(catalog, jurisdiction, schoolType, branch) {
+    const curriculum = catalog && catalog.curricula && catalog.curricula[jurisdiction]
+    const school = curriculum && Object.hasOwn(curriculum.schools, schoolType)
+      ? curriculum.schools[schoolType]
+      : null
+    return school && school.branches
+      ? school.branches.find(function (entry) { return entry.id === branch }) || null
+      : school
+  }
+
+  function programAvailable(program, grade, schoolYear) {
+    if (!schoolYear) return true
+    const entryYear = schoolYear - (grade - program.firstGrade)
+    return (!program.firstEntryYear || entryYear >= program.firstEntryYear) &&
+      (!program.lastEntryYear || entryYear <= program.lastEntryYear)
+  }
+
+  function curriculumSchoolYearRange(curriculum, currentSchoolYear) {
+    const first = curriculum.firstSchoolYear || 2023
+    let last = Math.max(first, curriculum.planThroughSchoolYear || 2027, currentSchoolYear + 1)
+    Object.values(curriculum.programs).forEach(function (program) {
+      const lastOffset = program.lastGrade - program.firstGrade
+      last = Math.max(last, (program.firstEntryYear || 0) + lastOffset, (program.lastEntryYear || 0) + lastOffset)
+      program.editions.forEach(function (edition) {
+        const rollout = edition.sinceByGrade ? Object.values(edition.sinceByGrade)
+          : [edition.since + lastOffset]
+        last = Math.max(last, ...rollout.filter(Number.isFinite))
+      })
+    })
+    return { first: first, last: last }
+  }
+
+  function curriculumGradeOptions(catalog, jurisdiction, schoolType, branch, schoolYear) {
+    const school = regionalSchool(catalog, jurisdiction, schoolType, branch)
+    if (!school) return []
+    const programs = catalog.curricula[jurisdiction].programs
+    return school.programs.flatMap(function (id) {
+      const program = programs[id]
+      const { firstGrade, lastGrade, kind, gradeLabels } = program
+      return Array.from({ length: lastGrade - firstGrade + 1 }, function (_, index) {
+        const grade = firstGrade + index
+        if (!programAvailable(program, grade, Number(schoolYear))) return null
+        let label = 'Jahrgang ' + grade
+        if (gradeLabels) {
+          if (gradeLabels[index]) label += ' (' + gradeLabels[index] + ')'
+        } else if (kind === 'sek2' || kind === 'bg') {
+          label += index === 0 ? ' (Einführungsphase)' : ' (Q' + index + ')'
+        }
+        return { id: String(grade), label: label }
+      }).filter(Boolean)
+    })
+  }
+
+  function selectEdition(program, grade, schoolYear, term = 1) {
+    // Both the school year and the grade move forward by one for the same cohort.
+    const entryYear = schoolYear - (grade - program.firstGrade)
+    return program.editions.find(function (edition) {
+      if (edition.sinceByGrade) return schoolYear >= edition.sinceByGrade[grade]
+      return entryYear >= edition.since &&
+        (entryYear > edition.since || term >= (edition.sinceTerm || 1))
+    })
+  }
+
+  function regionalAreaAllowed(area, levels, level) {
+    if (area.onlyLevel) return area.onlyLevel === level
+    if (!area.level) return true
+    const minimum = levels.findIndex(function (entry) { return entry.id === area.level })
+    return minimum >= 0 && minimum <= levels.findIndex(function (entry) { return entry.id === level })
+  }
+
+  function resolveCurriculumSelection(catalog, jurisdiction, options) {
+    const settings = options || {}
+    const school = regionalSchool(catalog, jurisdiction, settings.schoolType, settings.branch)
+    const grade = Number(settings.grade)
+    const schoolYear = Number(settings.schoolYear)
+    if (!school || !Number.isInteger(grade) || !Number.isInteger(schoolYear)) return null
+
+    const curriculum = catalog.curricula[jurisdiction]
+    if (schoolYear < (curriculum.firstSchoolYear || 2023)) return null
+    const programs = school.programs.map(function (id) { return curriculum.programs[id] })
+    const position = programs.findIndex(function (program) {
+      return grade >= program.firstGrade && grade <= program.lastGrade
+    })
+    if (position === -1) return null
+    const program = programs[position]
+    if (!programAvailable(program, grade, schoolYear)) return null
+    const yearInProgram = grade - program.firstGrade + 1
+    const differentiationOptions = program.differentiationStarts || []
+    const differentiation = differentiationOptions.find(function (option) {
+      return option.id === settings.differentiationStart
+    }) || differentiationOptions[0]
+    const termLabels = program.termLabels
+      ? program.termLabels[yearInProgram - 1]
+      : differentiation && differentiation.grade === grade && differentiation.term === 2
+        ? ['1. Halbjahr', '2. Halbjahr'] : []
+    const termOptions = termLabels.map(function (label, index) {
+      return { id: String(index + 1), label: label }
+    })
+    const needsTerm = termOptions.length > 0 && !termOptions.some(function (entry) {
+      return entry.id === String(settings.term)
+    })
+    const term = termOptions.length && !needsTerm ? Number(settings.term) : 1
+    const edition = selectEdition(program, grade, schoolYear, term)
+    const currentBands = edition.bands.filter(function (band) {
+      return band.start <= yearInProgram && band.end >= yearInProgram &&
+        (!band.term || band.term === term)
+    })
+    const currentAreas = currentBands.flatMap(function (band) { return band.areas })
+    const levels = program.levels || (program.kind === 'sek1' ? lowerLevels : upperLevels)
+    const fixedLevel = program.kind === 'sek1' ? school.lowerLevel : null
+    const requiresLevel = differentiation
+      ? grade > differentiation.grade || (grade === differentiation.grade && term >= differentiation.term)
+      : (program.levelFrom && grade >= program.levelFrom) ||
+        currentAreas.some(function (area) { return area.level || area.onlyLevel })
+    const levelOptions = fixedLevel || !requiresLevel || needsTerm
+      ? []
+      : levels.filter(function (entry) {
+        return !entry.lastGrade || grade <= entry.lastGrade
+      }).map(function (entry) {
+        const label = entry.previousLabel && schoolYear < program.levelLabelsSinceByGrade[grade]
+          ? entry.previousLabel
+          : entry.label
+        return { id: entry.id, label: label }
+      })
+    const level = fixedLevel || (requiresLevel && settings.level) || levels[0].id
+    const needsLevel = levelOptions.length > 0 &&
+      !levelOptions.some(function (entry) { return entry.id === settings.level })
+
+    const areas = Array.from(new Map(currentAreas.filter(function (area) {
+      return regionalAreaAllowed(area, levels, level)
+    }).map(function (area) { return [area.id, area] })).values())
+    const priorBands = program.requireExplicitAreas ? [] : edition.bands.filter(function (band) {
+      return band.end < yearInProgram
+    })
+    const priorAreas = priorBands.flatMap(function (band) { return band.areas }).filter(function (area) {
+      return !area.optional && !area.choice && regionalAreaAllowed(area, levels, level)
+    })
+    const earlierPrograms = program.requireExplicitAreas ? [] : programs.slice(0, position)
+    earlierPrograms.forEach(function (earlierProgram) {
+      const earlierYear = schoolYear - (grade - earlierProgram.lastGrade)
+      const earlierEdition = selectEdition(earlierProgram, earlierProgram.lastGrade, earlierYear)
+      const earlierLevels = earlierProgram.levels
+      const earlierLevel = earlierLevels && (
+        earlierLevels.find(function (entry) { return entry.id === level || entry.id === 'ahr' }) || earlierLevels[0]
+      )
+      priorAreas.push(...earlierEdition.bands.flatMap(function (band) { return band.areas }).filter(function (area) {
+        return !area.optional && !area.choice && (!earlierLevel || regionalAreaAllowed(area, earlierLevels, earlierLevel.id))
+      }))
+    })
+
+    const checked = new Set(settings.areas || [])
+    const choices = new Set()
+    const selectedAreas = areas.filter(function (area) {
+      if (!checked.has(area.id) || choices.has(area.choice)) return false
+      if (area.choice) choices.add(area.choice)
+      return true
+    })
+    const allowedThemes = needsLevel || needsTerm ? [] : Array.from(normalizedSet(
+      (program.prerequisiteTags || []).concat(priorAreas.concat(selectedAreas).flatMap(function (area) { return area.tags }))
+    ))
+    let taskIds
+    if (program.kind === 'primar') {
+      const bandTaskIds = priorBands.concat(currentBands).flatMap(function (band) {
+        const byYear = Object.entries(band.taskIdsByYear || {}).filter(function (entry) {
+          return Number(entry[0]) <= yearInProgram
+        })
+        return (band.taskIds || []).concat(byYear.flatMap(function (entry) { return entry[1] }))
+      })
+      const areaTaskIds = selectedAreas.flatMap(function (area) { return area.taskIds || [] })
+      taskIds = Array.from(new Set(bandTaskIds.concat(areaTaskIds)))
+    } else if (program.taskIdsByArea || program.excludedTaskIds) {
+      const selectedIds = new Set(selectedAreas.map(function (area) { return area.id }))
+      const restrictedIds = Object.entries(program.taskIdsByArea || {}).flatMap(function ([id, ids]) {
+        return selectedIds.has(id) ? [] : ids
+      })
+      const excludedIds = new Set((program.excludedTaskIds || []).concat(restrictedIds))
+      taskIds = taskList(catalog).filter(function (task) {
+        return !excludedIds.has(task.id)
+      }).map(function (task) { return task.id })
+    }
+    if (selectedAreas.some(function (area) { return area.focusTags })) {
+      const focusedFilters = selectedAreas.map(function (area) {
+        return { tags: normalizedSet(area.focusTags || area.tags), ids: area.taskIds ? new Set(area.taskIds) : null }
+      })
+      taskIds = filterTasks(catalog, {
+        allowedThemes: allowedThemes, taskIds: taskIds,
+      }).filter(function (task) {
+        const topics = normalizedSet(task.topics)
+        return focusedFilters.some(function (filter) {
+          return (!filter.ids || filter.ids.has(task.id)) &&
+            Array.from(filter.tags).some(function (tag) { return topics.has(tag) })
+        })
+      }).map(function (task) { return task.id })
+    }
+    const sourcesByLevel = edition.sourcesByLevel
+    const sourceId = sourcesByLevel && Object.hasOwn(sourcesByLevel, level) ? sourcesByLevel[level] : edition.source
+    const source = curriculum.sources[sourceId]
+    return {
+      areas: needsTerm ? [] : areas,
+      allowedThemes: allowedThemes,
+      taskIds: taskIds,
+      needsLevel: needsLevel,
+      levelOptions: levelOptions,
+      termOptions: termOptions,
+      needsTerm: needsTerm,
+      differentiationOptions: differentiationOptions,
+      differentiationStart: differentiation && differentiation.id,
+      bands: currentBands.map(function (band) { return band.label }),
+      source: {
+        title: source.title,
+        url: source.url,
+        pages: currentBands.map(function (band) { return band.pages }).filter(Boolean).join(' · ') || edition.pages,
+      },
+    }
+  }
+
   function normalizedSet(values) {
     const list = Array.isArray(values) ? values : values == null ? [] : [values]
     return new Set(list.map(topicKey).filter(Boolean))
@@ -411,10 +637,12 @@
     const blocked = normalizedSet(settings.blockedThemes)
     const allowed = normalizedSet(settings.allowedThemes)
     const useCurriculum = Array.isArray(settings.allowedThemes)
+    const taskIds = Array.isArray(settings.taskIds) ? new Set(settings.taskIds) : null
     const seen = new Set()
     return taskList(catalog).filter(function (task) {
       if (!task || seen.has(task.url)) return false
       seen.add(task.url)
+      if (taskIds && !taskIds.has(task.id)) return false
       const topics = new Set((task.topics || []).map(topicKey).filter(Boolean))
       if (required.size && !(distributedThemes
         ? Array.from(required).some(function (key) { return topics.has(key) })
@@ -937,6 +1165,9 @@
     validateCatalog: validateCatalog,
     validateCurriculum: validateCurriculum,
     deriveCurriculumContext: deriveCurriculumContext,
+    curriculumSchoolYearRange: curriculumSchoolYearRange,
+    curriculumGradeOptions: curriculumGradeOptions,
+    resolveCurriculumSelection: resolveCurriculumSelection,
     filterTasks: filterTasks,
     selectTasks: selectTasks,
     createSeededRandom: createSeededRandom,

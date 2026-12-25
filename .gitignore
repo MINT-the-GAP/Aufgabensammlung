@@ -1,7 +1,24 @@
 # Lokale Skripte und Tests.
 /scripts/*
 !/scripts/build-course-catalog.cjs
+!/scripts/berlin-brandenburg-mathematik.cjs
+!/scripts/berlin-curriculum.cjs
+!/scripts/brandenburg-curriculum.cjs
+!/scripts/bremen-curriculum.cjs
+!/scripts/hamburg-curriculum.cjs
+!/scripts/hessen-curriculum.cjs
+!/scripts/mecklenburg-vorpommern-curriculum.cjs
+!/scripts/niedersachsen-curriculum.cjs
+!/scripts/nordrhein-westfalen-curriculum.cjs
+!/scripts/rheinland-pfalz-curriculum.cjs
+!/scripts/saarland-curriculum.cjs
+!/scripts/baden-wuerttemberg-curriculum.cjs
+!/scripts/bayern-curriculum.cjs
+!/scripts/sachsen-anhalt-curriculum.cjs
 !/scripts/sachsen-curriculum.cjs
+!/scripts/sachsen-regional-curriculum.cjs
+!/scripts/schleswig-holstein-curriculum.cjs
+!/scripts/thueringen-curriculum.cjs
 
 # Lokale Browser-Pruefberichte und Screenshots.
 /test-results/

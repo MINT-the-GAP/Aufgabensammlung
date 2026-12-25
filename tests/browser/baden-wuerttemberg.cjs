@@ -1,0 +1,145 @@
+const assert = require('node:assert/strict')
+const { withCurriculumBrowser } = require('./schleswig-holstein.cjs')
+
+withCurriculumBrowser('DE-BW', async ({ page, control, area, open, chooseTheme, generate, generateInEditor }) => {
+  const land = control('BundeslandSelect')
+  const schoolType = control('SchulartSelect')
+  const branch = control('CurriculumBranchSelect')
+  const year = control('SchuljahrSelect')
+  const grade = control('KlasseSelect')
+  const term = control('HalbjahrSelect')
+  const level = control('AnforderungsniveauSelect')
+  const source = control('CurriculumSource')
+  const options = select => select.locator('option:not([value=""])').evaluateAll(entries => entries.map(entry => entry.value))
+
+  async function school(type, schoolYear, selectedGrade, selectedBranch) {
+    await schoolType.selectOption(type)
+    if (selectedBranch) await branch.selectOption(selectedBranch)
+    await year.selectOption(String(schoolYear))
+    await grade.selectOption(String(selectedGrade))
+  }
+
+  async function checkAlert(button, message) {
+    const alert = page.waitForEvent('dialog').then(async dialog => {
+      const actual = dialog.message()
+      await dialog.accept()
+      return actual
+    })
+    await control(button).click()
+    assert.match(await alert, message)
+  }
+
+  async function course(context, topic, theme, editor = false) {
+    await area(topic).check()
+    await chooseTheme(theme)
+    const settings = { ...context, areas: [topic] }
+    if (editor) await generateInEditor(settings, 2, [theme])
+    else await generate(settings, 2)
+  }
+
+  await open()
+  await land.selectOption('baden-wuerttemberg')
+  await school('grundschule', 2025, 3)
+  assert.match(await source.textContent(), /Grundschule.*V2/)
+  await grade.selectOption('4')
+  assert.match(await source.textContent(), /Grundschule.*V1/)
+  await year.selectOption('2026')
+  await grade.selectOption('1')
+  await area('rechnen').check()
+  await chooseTheme('Addition')
+  await control('TaskCountInput').fill('4')
+  await checkAlert('GeneratorDirectSubmit', /nur 3 statt 4 .*Aufgaben verfügbar/i)
+  await area('rechnen').uncheck()
+  await area('daten').check()
+  await checkAlert('GeneratorSubmit', /0 passende Aufgaben verfügbar/i)
+  await area('daten').uncheck()
+  await course({ schoolType: 'grundschule', grade: 1 }, 'rechnen', 'Addition')
+
+  await open()
+  await school('realschule', 2025, 6, 'regulaer')
+  assert.equal(await control('AnforderungsniveauWrap').isVisible(), false)
+  await year.selectOption('2026')
+  assert.deepEqual(await options(level), ['g', 'm'])
+  await branch.selectOption('verbund')
+  await grade.selectOption('6')
+  assert.equal(await control('AnforderungsniveauWrap').isVisible(), false)
+  await branch.selectOption('regulaer')
+  await grade.selectOption('8')
+  await level.selectOption('g')
+  assert.equal(await area('quadratisch').count(), 0)
+  await course({ schoolType: 'realschule', branch: 'regulaer', grade: 8, level: 'g' }, 'prozent', 'Prozent')
+
+  await open()
+  await level.selectOption('m')
+  await course({ schoolType: 'realschule', branch: 'regulaer', grade: 8, level: 'm' }, 'quadratisch', 'Quadratische Funktionen')
+
+  await open()
+  await school('gemeinschaftsschule', 2026, 8, 'sek1')
+  assert.deepEqual(await options(level), ['g', 'm', 'e'])
+  await level.selectOption('e')
+  await course({ schoolType: 'gemeinschaftsschule', branch: 'sek1', grade: 8, level: 'e' }, 'gleichungssysteme', 'Gleichungssysteme')
+
+  await open()
+  await school('gemeinschaftsschule', 2029, 11, 'oberstufe')
+  assert.match(await source.textContent(), /Gemeinschaftsschulen.*V2/)
+  assert.equal(await level.inputValue(), '')
+  await grade.selectOption('12')
+  await term.selectOption('1')
+  await level.selectOption('bf')
+  assert.match(await source.textContent(), /Gemeinschaftsschulen.*V1/)
+  await course({ schoolType: 'gemeinschaftsschule', branch: 'oberstufe', grade: 12, schoolYear: 2029, term: 1, level: 'bf' },
+    'binomial', 'Binomialverteilung')
+
+  await open()
+  await school('gymnasium', 2026, 8, 'g8')
+  assert.match(await source.textContent(), /Gymnasium.*V2/)
+  await grade.selectOption('9')
+  assert.match(await source.textContent(), /Gymnasium.*V1/)
+  await grade.selectOption('10')
+  assert.match(await source.textContent(), /Einführungsphase/)
+  await course({ schoolType: 'gymnasium', branch: 'g8', grade: 10 }, 'ableitungen', 'Ableitungen')
+
+  await open()
+  await branch.selectOption('g9')
+  assert.equal(await grade.inputValue(), '')
+  assert.deepEqual(await options(grade), ['5', '6', '7'])
+  await grade.selectOption('7')
+  assert.match(await source.textContent(), /Gymnasium.*V3\.0/)
+  await course({ schoolType: 'gymnasium', branch: 'g9', grade: 7 }, 'linear', 'Lineare Funktionen')
+
+  await open()
+  await school('beruflichesGymnasium', 2026, 9, '6bg-technik')
+  assert.match(await source.textContent(), /Mittelstufe des 6BG/)
+  await grade.selectOption('13')
+  await term.selectOption('2')
+  await level.selectOption('gan')
+  assert.match(await source.textContent(), /Berufliches Gymnasium \(gAN\)/)
+  assert.equal(await area('matrix-abbildungen').count(), 0)
+  await course({ schoolType: 'beruflichesGymnasium', branch: '6bg-technik', grade: 13, term: 2, level: 'gan' }, 'vektoren', 'Vektoren')
+
+  await open()
+  await branch.selectOption('3bg-wirtschaft')
+  await grade.selectOption('12')
+  await term.selectOption('1')
+  await level.selectOption('ean')
+  assert.match(await source.textContent(), /Berufliches Gymnasium \(eAN\)/)
+  assert.equal(await area('matrix-produktion').count(), 1)
+  assert.equal(await area('matrix-abbildungen').count(), 0)
+  await course({ schoolType: 'beruflichesGymnasium', branch: '3bg-wirtschaft', grade: 12, term: 1, level: 'ean' },
+    'binomial', 'Binomialverteilung', true)
+
+  await land.selectOption('saarland')
+  assert.equal(await schoolType.inputValue(), '')
+  assert.ok((await options(schoolType)).includes('beruflichesGymnasium'))
+  await land.selectOption('anderes')
+  assert.equal(await control('SchulartWrap').isVisible(), false)
+  await land.selectOption('baden-wuerttemberg')
+  assert.equal(await schoolType.inputValue(), '')
+  assert.equal(await grade.inputValue(), '')
+  assert.equal(await level.inputValue(), '')
+  assert.equal(await area('binomial').count(), 0)
+  console.log('Baden-Württemberg: acht Direktkurse, ein LiveEditor-Kurs, Fassungs-, Niveau- und Bundeslandwechsel sowie Treffermeldungen geprüft.')
+}).catch(error => {
+  console.error(error)
+  process.exitCode = 1
+})

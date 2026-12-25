@@ -3,6 +3,22 @@ const path = require('node:path')
 const assembler = require('../assets/course-source.js')
 const generator = require('../assets/course-generator.js')
 const { buildSachsenCurriculum } = require('./sachsen-curriculum.cjs')
+const { buildSachsenRegionalCurriculum } = require('./sachsen-regional-curriculum.cjs')
+const { buildSchleswigHolsteinCurriculum } = require('./schleswig-holstein-curriculum.cjs')
+const { buildHamburgCurriculum } = require('./hamburg-curriculum.cjs')
+const { buildNiedersachsenCurriculum } = require('./niedersachsen-curriculum.cjs')
+const { buildBremenCurriculum } = require('./bremen-curriculum.cjs')
+const { buildMecklenburgVorpommernCurriculum } = require('./mecklenburg-vorpommern-curriculum.cjs')
+const { buildBrandenburgCurriculum } = require('./brandenburg-curriculum.cjs')
+const { buildBerlinCurriculum } = require('./berlin-curriculum.cjs')
+const { buildSachsenAnhaltCurriculum } = require('./sachsen-anhalt-curriculum.cjs')
+const { buildThueringenCurriculum } = require('./thueringen-curriculum.cjs')
+const { buildHessenCurriculum } = require('./hessen-curriculum.cjs')
+const { buildNordrheinWestfalenCurriculum } = require('./nordrhein-westfalen-curriculum.cjs')
+const { buildRheinlandPfalzCurriculum } = require('./rheinland-pfalz-curriculum.cjs')
+const { buildSaarlandCurriculum } = require('./saarland-curriculum.cjs')
+const { buildBadenWuerttembergCurriculum } = require('./baden-wuerttemberg-curriculum.cjs')
+const { buildBayernCurriculum } = require('./bayern-curriculum.cjs')
 
 const root = path.resolve(__dirname, '..')
 const projectFile = path.join(root, 'project.yml')
@@ -72,6 +88,7 @@ function buildCatalog() {
       operator: classified.operator,
     })
   })
+  const sachsen = buildSachsenCurriculum(curriculumFile)
   const catalog = {
     schema: generator.catalogSchema,
     version: generator.catalogVersion,
@@ -81,7 +98,25 @@ function buildCatalog() {
       project: 'project.yml',
       curriculum: 'Lehrplan.md',
     },
-    curriculum: buildSachsenCurriculum(curriculumFile),
+    curriculum: sachsen,
+    curricula: {
+      'DE-SN': buildSachsenRegionalCurriculum(sachsen),
+      'DE-SH': buildSchleswigHolsteinCurriculum(),
+      'DE-HH': buildHamburgCurriculum(),
+      'DE-NI': buildNiedersachsenCurriculum(),
+      'DE-HB': buildBremenCurriculum(),
+      'DE-MV': buildMecklenburgVorpommernCurriculum(),
+      'DE-BB': buildBrandenburgCurriculum(),
+      'DE-BE': buildBerlinCurriculum(),
+      'DE-ST': buildSachsenAnhaltCurriculum(),
+      'DE-TH': buildThueringenCurriculum(),
+      'DE-HE': buildHessenCurriculum(),
+      'DE-NW': buildNordrheinWestfalenCurriculum(),
+      'DE-RP': buildRheinlandPfalzCurriculum(),
+      'DE-SL': buildSaarlandCurriculum(),
+      'DE-BW': buildBadenWuerttembergCurriculum(),
+      'DE-BY': buildBayernCurriculum(),
+    },
     tasks,
   }
   return generator.validateCatalog(catalog)

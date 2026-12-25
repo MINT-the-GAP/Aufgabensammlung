@@ -1,0 +1,123 @@
+const assert = require('node:assert/strict')
+const { withCurriculumBrowser } = require('./schleswig-holstein.cjs')
+
+withCurriculumBrowser('DE-TH', async ({ page, control, area, open, school, chooseTheme, generate, generateInEditor }) => {
+  const land = control('BundeslandSelect')
+  const year = control('SchuljahrSelect')
+  const grade = control('KlasseSelect')
+  const level = control('AnforderungsniveauSelect')
+  const source = control('CurriculumSource')
+
+  await open()
+  await land.selectOption('thueringen')
+  await school('grundschule', 1)
+  assert.match(await source.textContent(), /Erprobungsfassung 2026/)
+  await grade.selectOption('2')
+  assert.match(await source.textContent(), /Grundschule \(2010\)/)
+  await year.selectOption('2027')
+  assert.match(await source.textContent(), /Erprobungsfassung 2026/)
+  await year.selectOption('2026')
+  await grade.selectOption('1')
+  await area('rechnen').check()
+  await chooseTheme('Addition')
+  await generate({ schoolType: 'grundschule', grade: 1, areas: ['rechnen'] }, 2)
+
+  await open()
+  await school('regelschule', 7, 'i')
+  assert.match(await source.textContent(), /Regelschule \(Erprobungsfassung 2026\)/)
+  await grade.selectOption('8')
+  assert.match(await source.textContent(), /Regelschule \(2011\)/)
+  await year.selectOption('2027')
+  assert.match(await source.textContent(), /Regelschule \(Erprobungsfassung 2026\)/)
+  await grade.selectOption('9')
+  assert.match(await source.textContent(), /Regelschule \(2011\)/)
+  await school('regelschule', 7, 'i')
+  assert.equal(await area('linear').count(), 0)
+  await area('linear-grundlagen').check()
+  await chooseTheme('Lineare Funktionen')
+  await generate({ schoolType: 'regelschule', grade: 7, level: 'i', areas: ['linear-grundlagen'] }, 2)
+
+  await open()
+  await school('regelschule', 7, 'ii')
+  await area('linear').check()
+  await chooseTheme('Nullstellen')
+  await generate({ schoolType: 'regelschule', grade: 7, level: 'ii', areas: ['linear'] }, 2)
+
+  await open()
+  await school('gemeinschaftsschule', 7, 'iii', 'sek1')
+  assert.match(await source.textContent(), /Gemeinschaftsschule \(Erprobungsfassung 2026\)/)
+  assert.match(await level.locator('option:checked').textContent(), /Anspruchsebene III/)
+  await area('linear').check()
+  await chooseTheme('Lineare Funktionen')
+  await generate({ schoolType: 'gemeinschaftsschule', branch: 'sek1', grade: 7, level: 'iii', areas: ['linear'] }, 2)
+
+  await open()
+  await school('kgs', 10, 'ii', 'regelschule')
+  assert.match(await source.textContent(), /Regelschule \(2011\)/)
+  assert.doesNotMatch(await grade.locator('option:checked').textContent(), /Einführungsphase/)
+  await school('kgs', 10, null, 'gymnasium')
+  assert.match(await grade.locator('option:checked').textContent(), /Einführungsphase/)
+  await school('gymnasium', 11, null, '11s')
+  assert.match(await grade.locator('option:checked').textContent(), /Einführungsphase/)
+  await school('gymnasium', 10, null, 'regulaer')
+  assert.match(await source.textContent(), /Gymnasium \(2018/)
+  await area('potenzen').check()
+  await chooseTheme('Potenzen')
+  await generate({ schoolType: 'gymnasium', branch: 'regulaer', grade: 10, areas: ['potenzen'] }, 2)
+
+  await open()
+  await school('igs', 11)
+  assert.match(await grade.locator('option:checked').textContent(), /Einführungsphase/)
+  assert.equal(await control('AnforderungsniveauWrap').isVisible(), false)
+  await area('linear').check()
+  await chooseTheme('Lineare Funktionen')
+  await generate({ schoolType: 'igs', grade: 11, areas: ['linear'] }, 2)
+
+  await open()
+  await school('bgy', 13, 'ga')
+  assert.match(await source.textContent(), /Berufliches Gymnasium.*Entwurfsfassung 2025/)
+  assert.equal(await area('kettenregel').count(), 0)
+  await level.selectOption('ea')
+  await area('kettenregel').check()
+  await chooseTheme('Kettenregel')
+  const bgy = { schoolType: 'bgy', grade: 13, level: 'ea', areas: ['kettenregel'] }
+  await generate(bgy, 2)
+
+  await open()
+  await chooseTheme('Kettenregel')
+  await generateInEditor(bgy, 2, ['Kettenregel'])
+  if (await control('GeneratorOverlay').isVisible()) await control('GeneratorCloseButton').click()
+
+  async function checkAlert(button, message) {
+    const alert = page.waitForEvent('dialog').then(async dialog => {
+      const actual = dialog.message()
+      await dialog.accept()
+      return actual
+    })
+    await control(button).click()
+    assert.match(await alert, message)
+  }
+
+  await open()
+  await school('grundschule', 1)
+  await area('rechnen').check()
+  await chooseTheme('Addition')
+  await control('TaskCountInput').fill('4')
+  await checkAlert('GeneratorDirectSubmit', /nur 3 statt 4 .*Aufgaben verfügbar/i)
+  await area('rechnen').uncheck()
+  await area('daten').check()
+  await checkAlert('GeneratorSubmit', /0 passende Aufgaben verfügbar/i)
+
+  await school('regelschule', 7, 'ii')
+  await area('linear').check()
+  await chooseTheme('Lineare Funktionen')
+  for (const option of ['sachsen-anhalt', 'sachsen', 'anderes', 'thueringen']) {
+    await land.selectOption(option)
+    for (const name of ['SchulartSelect', 'CurriculumBranchSelect', 'KlasseSelect', 'AnforderungsniveauSelect']) {
+      assert.equal(await control(name).inputValue(), '')
+    }
+    assert.equal(await control('ThemeChips').textContent(), '')
+  }
+
+  console.log('Thüringen: sieben Direktkurse, LiveEditor, Fassungswechsel, Bildungsgänge und Treffermeldungen geprüft.')
+}).catch(error => { console.error(error); process.exitCode = 1 })

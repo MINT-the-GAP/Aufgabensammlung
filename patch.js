@@ -35,9 +35,9 @@ const THEME_TAG_ALIASES = {
 }
 
 const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
-<script src="assets/course-generator.js?v=1.0.11"></script>
-<script src="assets/course-catalog.js?v=1.0.11"></script>
-<script src="assets/course-source.js?v=1.0.11"></script>
+<script src="assets/course-generator.js?v=1.0.21"></script>
+<script src="assets/course-catalog.js?v=1.0.21"></script>
+<script src="assets/course-source.js?v=1.0.21"></script>
 <script>
   (function () {
     function normalizeText(value) {
@@ -70,7 +70,12 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
     function schulliaThemesForClassKeyLb(schoolType, classKey, lbNumber) {
       var lbs = schulliaSchoolThemes(schoolType)[classKey]
       if (!lbs) return []
-      return lbs[String(lbNumber)] || []
+      const option = schulliaOptionalAreas(schoolType, classKey).find(function (area) { return area.id === lbNumber })
+      return option ? option.tags : lbs[String(lbNumber)] || []
+    }
+
+    function schulliaOptionalAreas(schoolType, classKey) {
+      return SCHULLIA_SACHSEN.optionalAreas?.[schoolType]?.[classKey] || []
     }
 
     function schulliaLbCount(schoolType, classKey) {
@@ -97,7 +102,7 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
       }
       if (schulart === 'bgy') {
         if (klasse === '11') return '11'
-        if (klasse === '12') {
+        if (klasse === '12' || klasse === '13') {
           if (kursart === 'gk') return '12GK'
           if (kursart === 'lk') return '12LK'
           return null
@@ -129,7 +134,7 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
         Object.keys(schulliaSchoolThemes('oberschule')).forEach(function (ck) {
           refs.push(['oberschule', ck])
         })
-        if (klasse === '12') refs.push(['bgy', '11'])
+        if (n >= 12) refs.push(['bgy', '11'])
       } else if (schulart === 'gymnasium') {
         for (var gy = 5; gy < n && gy <= 10; gy++) refs.push(['gymnasium', String(gy)])
       }
@@ -163,23 +168,64 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
       return checked ? String(checked.value) : ''
     }
 
+    function schulliaCourseValue(id) {
+      var element = document.getElementById(id)
+      return element ? String(element.value || '') : ''
+    }
+
+    function schulliaSelectedSachsenClassKey() {
+      return schulliaResolveClassKey(
+        schulliaCourseValue('courseSchulartSelect'), schulliaCourseValue('courseKlasseSelect'),
+        schulliaSelectedRadioValue('courseZweig'), schulliaSelectedRadioValue('courseKursart')
+      )
+    }
+
+    var SCHULLIA_REGIONAL_CURRICULA = {
+      sachsen: 'DE-SN',
+      'schleswig-holstein': 'DE-SH', hamburg: 'DE-HH', niedersachsen: 'DE-NI', bremen: 'DE-HB',
+      'mecklenburg-vorpommern': 'DE-MV',
+      brandenburg: 'DE-BB', berlin: 'DE-BE', 'sachsen-anhalt': 'DE-ST', thueringen: 'DE-TH', hessen: 'DE-HE',
+      'nordrhein-westfalen': 'DE-NW', 'rheinland-pfalz': 'DE-RP', saarland: 'DE-SL',
+      'baden-wuerttemberg': 'DE-BW', bayern: 'DE-BY'
+    }
+
+    function schulliaRegionalJurisdiction() {
+      var land = schulliaCourseValue('courseBundeslandSelect')
+      if (land === 'sachsen' && !window.SchulLiaCourseCatalog?.curricula?.['DE-SN']) return null
+      return Object.hasOwn(SCHULLIA_REGIONAL_CURRICULA, land) ? SCHULLIA_REGIONAL_CURRICULA[land] : null
+    }
+
+    function schulliaRegionalSelection() {
+      var jurisdiction = schulliaRegionalJurisdiction()
+      if (!jurisdiction) return null
+      var generator = window.SchulLiaCourseGenerator
+      if (!generator || !generator.resolveCurriculumSelection) return null
+      return generator.resolveCurriculumSelection(window.SchulLiaCourseCatalog, jurisdiction, {
+        schoolType: schulliaCourseValue('courseSchulartSelect'),
+        branch: schulliaCourseValue('courseCurriculumBranchSelect'),
+        grade: schulliaCourseValue('courseKlasseSelect'),
+        schoolYear: schulliaCourseValue('courseSchuljahrSelect'),
+        term: schulliaCourseValue('courseHalbjahrSelect'),
+        differentiationStart: schulliaCourseValue('courseDifferenzierungsbeginnSelect'),
+        level: schulliaCourseValue('courseAnforderungsniveauSelect'),
+        areas: schulliaCheckedLbNumbers(),
+      })
+    }
+
     function computeCurriculumAllowedSet() {
-      var bundeslandEl = document.getElementById('courseBundeslandSelect')
-      var bundesland = bundeslandEl ? String(bundeslandEl.value || '') : ''
+      var bundesland = schulliaCourseValue('courseBundeslandSelect')
+      if (schulliaRegionalJurisdiction()) {
+        var selection = schulliaRegionalSelection()
+        return new Set(selection && !selection.needsLevel ? selection.allowedThemes : [])
+      }
       if (bundesland !== 'sachsen') return null
-      var schulartEl = document.getElementById('courseSchulartSelect')
-      var schulart = schulartEl ? String(schulartEl.value || '') : ''
-      if (!schulart) return null
-      var klasseEl = document.getElementById('courseKlasseSelect')
-      var klasse = klasseEl ? String(klasseEl.value || '') : ''
-      if (!klasse) return null
-      var zweig = schulliaSelectedRadioValue('courseZweig')
-      var kursart = schulliaSelectedRadioValue('courseKursart')
-      var classKey = schulliaResolveClassKey(schulart, klasse, zweig, kursart)
-      if (!classKey) return null
+      var schulart = schulliaCourseValue('courseSchulartSelect')
+      var klasse = schulliaCourseValue('courseKlasseSelect')
+      var classKey = schulliaSelectedSachsenClassKey()
+      if (!classKey) return new Set()
 
       var allowed = new Set()
-      schulliaLowerClassRefs(schulart, klasse, zweig).forEach(function (ref) {
+      schulliaLowerClassRefs(schulart, klasse, schulliaSelectedRadioValue('courseZweig')).forEach(function (ref) {
         schulliaThemesForClassKey(ref[0], ref[1]).forEach(function (theme) {
           allowed.add(normalizeThemeText(theme))
         })
@@ -192,8 +238,41 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
       return allowed
     }
 
-    function pruneCurriculumChips() {
+    function selectableCourseThemes() {
       var allowed = computeCurriculumAllowedSet()
+      if (!allowed || !allowed.size || !window.SchulLiaCourseCatalog) return allowed
+      var tasks = window.SchulLiaCourseGenerator.filterTasks(window.SchulLiaCourseCatalog, {
+        allowedThemes: Array.from(allowed),
+        taskIds: schulliaRegionalSelection()?.taskIds,
+      })
+      return new Set(tasks.flatMap(function (task) { return task.topics.map(normalizeThemeText) }))
+    }
+
+    function updateCourseAvailability() {
+      const status = document.getElementById('courseTaskAvailability')
+      const catalog = window.SchulLiaCourseCatalog
+      const generator = window.SchulLiaCourseGenerator
+      if (!status || !catalog || !generator) return
+
+      const land = schulliaCourseValue('courseBundeslandSelect')
+      const regional = schulliaRegionalSelection()
+      const themes = getSelectedCourseThemes()
+      let ready = themes.length > 0
+      if (land === 'sachsen') ready = !!schulliaSelectedSachsenClassKey()
+      if (schulliaRegionalJurisdiction()) ready = regional && !regional.needsTerm && !regional.needsLevel
+      if (!ready) {
+        status.hidden = true
+        status.textContent = ''
+        return
+      }
+
+      const request = courseSelectionRequest(themes, getBlockedCourseThemes(), undefined, undefined, computeCurriculumAllowedSet(), regional)
+      const available = generator.filterTasks(catalog, request).length
+      status.textContent = available === 1 ? '1 passende Aufgabe verfügbar.' : available + ' passende Aufgaben verfügbar.'
+      status.hidden = false
+    }
+
+    function pruneCurriculumChips(allowed) {
       if (!allowed) return
       var selected = (window.selectedCourseThemes || []).slice()
       selected.forEach(function (theme) {
@@ -210,8 +289,9 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
     }
 
     function refreshCourseCurriculumFilter() {
-      pruneCurriculumChips()
-      if (typeof populateCourseThemeOptions === 'function') populateCourseThemeOptions()
+      var allowed = selectableCourseThemes()
+      pruneCurriculumChips(allowed)
+      populateCourseThemeOptions(allowed)
     }
 
     function getHeaderColumn() {
@@ -221,46 +301,52 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
       )
     }
 
-        function populateCourseThemeOptions() {
+        function populateCourseThemeOptions(allowed) {
             const sourceSelect = document.getElementById('categorySelect')
             const themeSelect = document.getElementById('courseThemeSelect')
             const blockedThemeSelect = document.getElementById('courseBlockedThemeSelect')
-            if (!sourceSelect || !themeSelect || !blockedThemeSelect) return
+            if (!themeSelect || !blockedThemeSelect) return
 
       const seen = new Set()
       const options = []
-      const taskThemes = new Set()
-      getCourseTaskCards().forEach(function (card) {
-        String(card.dataset.category || '').split('|').forEach(function (category) {
-          taskThemes.add(normalizeThemeText(category))
-        })
-      })
+      const curriculumAllowed = allowed === undefined ? selectableCourseThemes() : allowed
 
-      Array.from(sourceSelect.options).forEach(function (opt) {
-        const value = String(opt.value || '').trim()
-        const text = String(opt.textContent || '').trim()
+      function addThemeOption(value, text) {
         const key = normalizeThemeTagKey(value || text)
 
         if (!value) return
         if (!key || key === 'alle themen') return
-                if (key === 'erklaerung' || key === 'erklaerungen') return
+        if (key === 'erklaerung' || key === 'erklaerungen') return
         if (isOperatorTag(value || text)) return
-        if (!taskThemes.has(normalizeThemeText(value))) return
+        if (curriculumAllowed && !curriculumAllowed.has(normalizeThemeText(value))) return
         if (seen.has(key)) return
 
         seen.add(key)
         options.push({ value: value, text: text || value })
-      })
+      }
+
+      const regionalCatalog = schulliaRegionalJurisdiction() && window.SchulLiaCourseCatalog
+      if (regionalCatalog) {
+        regionalCatalog.tasks.forEach(function (task) {
+          task.topics.forEach(function (theme) { addThemeOption(theme, theme) })
+        })
+      } else if (sourceSelect) {
+        const taskThemes = new Set()
+        getCourseTaskCards().forEach(function (card) {
+          String(card.dataset.category || '').split('|').forEach(function (category) {
+            taskThemes.add(normalizeThemeText(category))
+          })
+        })
+        Array.from(sourceSelect.options).forEach(function (opt) {
+          const value = String(opt.value || '').trim()
+          if (taskThemes.has(normalizeThemeText(value))) addThemeOption(value, String(opt.textContent || '').trim())
+        })
+      }
 
       options.sort(function (a, b) {
         var umlautKey = function(s) { return s.replace(/ä/gi, 'a').replace(/ö/gi, 'o').replace(/ü/gi, 'u').replace(/ß/g, 's') }
         return umlautKey(a.text).localeCompare(umlautKey(b.text))
       })
-
-      var curriculumAllowed = computeCurriculumAllowedSet()
-      var visibleOptions = curriculumAllowed
-        ? options.filter(function (entry) { return curriculumAllowed.has(normalizeThemeText(entry.value)) })
-        : options
 
             function fillThemeSelect(selectEl) {
                 selectEl.innerHTML = ''
@@ -270,7 +356,7 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
                 placeholder.selected = true
                 selectEl.appendChild(placeholder)
 
-                visibleOptions.forEach(function (entry) {
+                options.forEach(function (entry) {
                     const option = document.createElement('option')
                     option.value = entry.value
                   option.textContent = entry.text
@@ -317,6 +403,7 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
             updateCourseThemeSelectionState()
             updateCourseThemeChipsDisplay()
             updateBlockedCourseThemeChipsDisplay()
+            updateCourseAvailability()
         }
 
         function getSelectedCourseThemes() {
@@ -410,6 +497,7 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
             updateCourseThemeSelectionState()
             updateCourseThemeChipsDisplay()
             setCustomToggleLabel('courseThemeSelectedLabel', '', 'Thema wählen')
+            updateCourseAvailability()
         }
 
         function addBlockedCourseThemeChip(themeValue) {
@@ -427,6 +515,7 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
             updateCourseThemeSelectionState()
             updateBlockedCourseThemeChipsDisplay()
             setCustomToggleLabel('courseBlockedThemeSelectedLabel', '', 'Thema wählen')
+            updateCourseAvailability()
         }
 
         function removeCourseThemeChip(themeValue) {
@@ -440,6 +529,7 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
             selectedThemes.splice(index, 1)
             updateCourseThemeSelectionState()
             updateCourseThemeChipsDisplay()
+            updateCourseAvailability()
         }
 
         function removeBlockedCourseThemeChip(themeValue) {
@@ -453,6 +543,7 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
             blockedThemes.splice(index, 1)
             updateCourseThemeSelectionState()
             updateBlockedCourseThemeChipsDisplay()
+            updateCourseAvailability()
         }
 
         function setCourseThemeValue(themeValue) {
@@ -600,7 +691,7 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
       return { generator: generator, catalog: catalog }
     }
 
-    function courseSelectionRequest(themeValues, blockedThemeValues, requestedCount, groupValue, curriculumAllowed) {
+    function courseSelectionRequest(themeValues, blockedThemeValues, requestedCount, groupValue, curriculumAllowed, regional = schulliaRegionalSelection()) {
       const request = {
         themes: themeValues,
         blockedThemes: blockedThemeValues,
@@ -609,7 +700,8 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
       }
       if (curriculumAllowed) {
         request.allowedThemes = Array.from(curriculumAllowed)
-        request.curriculumThemes = Array.from(schulliaCurriculumUniverse())
+        request.strictCount = true
+        request.taskIds = regional?.taskIds
       }
       return request
     }
@@ -856,22 +948,50 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
           '<label for="courseBundeslandSelect">Bundesland:</label>' +
           '<select id="courseBundeslandSelect" class="form-select" aria-label="Bundesland">' +
           '<option value="sachsen" selected>Sachsen</option>' +
+          '<option value="schleswig-holstein">Schleswig-Holstein</option>' +
+          '<option value="hamburg">Hamburg</option>' +
+          '<option value="niedersachsen">Niedersachsen</option>' +
+          '<option value="bremen">Bremen</option>' +
+          '<option value="mecklenburg-vorpommern">Mecklenburg-Vorpommern</option>' +
+          '<option value="brandenburg">Brandenburg</option>' +
+          '<option value="berlin">Berlin</option>' +
+          '<option value="sachsen-anhalt">Sachsen-Anhalt</option>' +
+          '<option value="thueringen">Thüringen</option>' +
+          '<option value="hessen">Hessen</option>' +
+          '<option value="nordrhein-westfalen">Nordrhein-Westfalen</option>' +
+          '<option value="rheinland-pfalz">Rheinland-Pfalz</option>' +
+          '<option value="saarland">Saarland</option>' +
+          '<option value="baden-wuerttemberg">Baden-Württemberg</option>' +
+          '<option value="bayern">Bayern</option>' +
           '<option value="anderes">anderes Bundesland</option>' +
           '</select>' +
           '<div id="courseSchulartWrap" class="schullia-course-conditional">' +
           '<label for="courseSchulartSelect">Schulart:</label>' +
           '<select id="courseSchulartSelect" class="form-select" aria-label="Schulart">' +
           '<option value="" selected>Schulart w\u00e4hlen</option>' +
-          '<option value="gymnasium">Gymnasium</option>' +
-          '<option value="bgy">Berufliches Gymnasium</option>' +
-          '<option value="oberschule">Oberschule</option>' +
           '</select>' +
+          '</div>' +
+          '<div id="courseCurriculumBranchWrap" class="schullia-course-conditional">' +
+          '<label for="courseCurriculumBranchSelect" id="courseCurriculumBranchLabel"></label>' +
+          '<select id="courseCurriculumBranchSelect" class="form-select"></select>' +
           '</div>' +
           '<div id="courseKlasseWrap" class="schullia-course-conditional">' +
           '<label for="courseKlasseSelect">Zielklasse:</label>' +
           '<select id="courseKlasseSelect" class="form-select" aria-label="Zielklasse">' +
           '<option value="" selected>Klasse w\u00e4hlen</option>' +
           '</select>' +
+          '</div>' +
+          '<div id="courseSchuljahrWrap" class="schullia-course-conditional">' +
+          '<label for="courseSchuljahrSelect">Schuljahr:</label>' +
+          '<select id="courseSchuljahrSelect" class="form-select"></select>' +
+          '</div>' +
+          '<div id="courseDifferenzierungsbeginnWrap" class="schullia-course-conditional">' +
+          '<label for="courseDifferenzierungsbeginnSelect">Beginn der Fachleistungsdifferenzierung:</label>' +
+          '<select id="courseDifferenzierungsbeginnSelect" class="form-select"></select>' +
+          '</div>' +
+          '<div id="courseHalbjahrWrap" class="schullia-course-conditional">' +
+          '<label for="courseHalbjahrSelect">Halbjahr:</label>' +
+          '<select id="courseHalbjahrSelect" class="form-select"></select>' +
           '</div>' +
           '<div id="courseZweigWrap" class="schullia-course-conditional">' +
           '<label>Schulzweig:</label>' +
@@ -887,8 +1007,13 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
           '<label class="schullia-course-radio"><input type="radio" name="courseKursart" value="lk" /> LK</label>' +
           '</div>' +
           '</div>' +
+          '<div id="courseAnforderungsniveauWrap" class="schullia-course-conditional">' +
+          '<label for="courseAnforderungsniveauSelect">Anforderungsniveau:</label>' +
+          '<select id="courseAnforderungsniveauSelect" class="form-select"></select>' +
+          '</div>' +
           '<div id="courseLbWrap" class="schullia-course-conditional">' +
           '<label>Welche Lernbereiche wurden schon unterrichtet?</label>' +
+          '<small id="courseCurriculumSource" hidden></small>' +
           '<div id="courseLbGroup" class="schullia-course-lb-row"></div>' +
           '</div>' +
                                         '<div id="courseThemeChips" class="schullia-theme-chip-container"></div>' +
@@ -917,6 +1042,7 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
           '</select>' +
           '<label for="courseTaskCountInput">Anzahl Aufgaben:</label>' +
           '<input id="courseTaskCountInput" type="number" min="1" step="1" value="5" class="form-control" aria-label="Anzahl Aufgaben" />' +
+          '<small id="courseTaskAvailability" role="status" hidden></small>' +
           '<button type="button" id="courseGeneratorSubmit" class="schullia-course-submit-btn">Kurs im LiveEditor generieren</button>' +
           '<button type="button" id="courseGeneratorDirectSubmit" class="schullia-course-submit-btn">Kurs direkt generieren</button>' +
           '<div id="courseGeneratorManualOpen" style="display:none;"></div>' +
@@ -940,31 +1066,62 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
       const bundeslandSelect = document.getElementById('courseBundeslandSelect')
       const schulartSelect = document.getElementById('courseSchulartSelect')
       const schulartWrap = document.getElementById('courseSchulartWrap')
+      const branchSelect = document.getElementById('courseCurriculumBranchSelect')
+      const branchWrap = document.getElementById('courseCurriculumBranchWrap')
+      const branchLabel = document.getElementById('courseCurriculumBranchLabel')
       const klasseSelect = document.getElementById('courseKlasseSelect')
       const klasseWrap = document.getElementById('courseKlasseWrap')
       const zweigWrap = document.getElementById('courseZweigWrap')
       const kursartWrap = document.getElementById('courseKursartWrap')
+      const schuljahrSelect = document.getElementById('courseSchuljahrSelect')
+      const schuljahrWrap = document.getElementById('courseSchuljahrWrap')
+      const differentiationSelect = document.getElementById('courseDifferenzierungsbeginnSelect')
+      const differentiationWrap = document.getElementById('courseDifferenzierungsbeginnWrap')
+      const termSelect = document.getElementById('courseHalbjahrSelect')
+      const termWrap = document.getElementById('courseHalbjahrWrap')
+      const anforderungsniveauSelect = document.getElementById('courseAnforderungsniveauSelect')
+      const anforderungsniveauWrap = document.getElementById('courseAnforderungsniveauWrap')
+      const curriculumSource = document.getElementById('courseCurriculumSource')
       const lbWrap = document.getElementById('courseLbWrap')
       const lbGroup = document.getElementById('courseLbGroup')
 
       const SCHULART_KLASSEN = {
         gymnasium: ['5', '6', '7', '8', '9', '10', '11', '12'],
-        bgy: ['11', '12'],
+        bgy: ['11', '12', '13'],
         oberschule: ['5', '6', '7', '8', '9', '10']
       }
 
-      function rebuildKlasseOptions(schulart) {
-        if (!klasseSelect) return
-        const opts = SCHULART_KLASSEN[schulart] || []
-        const prev = String(klasseSelect.value || '')
-        klasseSelect.innerHTML = '<option value="" selected>Klasse w\u00e4hlen</option>'
-        opts.forEach(function (k) {
+      function replaceSelectOptions(select, options, placeholder) {
+        select.replaceChildren()
+        if (placeholder) {
           const option = document.createElement('option')
-          option.value = k
-          option.textContent = 'Klasse ' + k
-          klasseSelect.appendChild(option)
+          option.value = ''
+          option.textContent = placeholder
+          select.appendChild(option)
+        }
+        options.forEach(function (entry) {
+          const option = document.createElement('option')
+          option.value = entry.id
+          option.textContent = entry.label
+          select.appendChild(option)
         })
-        if (opts.indexOf(prev) !== -1) klasseSelect.value = prev
+      }
+
+      function updateSchuljahrOptions(curriculum) {
+        const previous = Number(schuljahrSelect.value)
+        const today = new Date()
+        const currentSchoolYear = today.getFullYear() - (today.getMonth() < 7 ? 1 : 0)
+        const { first: firstYear, last: lastYear } = window.SchulLiaCourseGenerator.curriculumSchoolYearRange(curriculum, currentSchoolYear)
+        const optionsKey = firstYear + ':' + lastYear
+        if (schuljahrSelect.dataset.optionsKey === optionsKey) return
+        const years = []
+        for (let year = firstYear; year <= lastYear; year++) {
+          years.push({ id: String(year), label: year + '/' + String(year + 1).slice(-2) })
+        }
+        replaceSelectOptions(schuljahrSelect, years)
+        schuljahrSelect.value = String(previous >= firstYear && previous <= lastYear
+          ? previous : Math.max(firstYear, currentSchoolYear))
+        schuljahrSelect.dataset.optionsKey = optionsKey
       }
 
       function getSelectedKursart() {
@@ -1006,10 +1163,12 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
         window.__schulliaLbTooltipDocBound = true
       }
 
-      function renderLbCheckboxes(count, schoolType, classKey) {
+      function renderLbCheckboxes(count, schoolType, classKey, areas) {
         if (!lbGroup) return
         lbGroup.innerHTML = ''
-        for (let i = 1; i <= count; i++) {
+        const items = areas || Array(count).fill(null).concat(schulliaOptionalAreas(schoolType, classKey))
+        for (const [index, area] of items.entries()) {
+          const i = index + 1
           const wrap = document.createElement('span')
           wrap.className = 'schullia-course-lb-wrap'
 
@@ -1017,13 +1176,14 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
           item.className = 'schullia-course-lb-item'
           const checkbox = document.createElement('input')
           checkbox.type = 'checkbox'
-          checkbox.value = String(i)
+          checkbox.value = area ? area.id : String(i)
+          if (area && area.choice) checkbox.dataset.choice = area.choice
           checkbox.name = 'courseLb'
           item.appendChild(checkbox)
-          item.appendChild(document.createTextNode(' LB ' + i))
+          item.appendChild(document.createTextNode(area ? ' ' + area.label : ' LB ' + i))
           wrap.appendChild(item)
 
-          const title = (schoolType && classKey) ? schulliaLbTitle(schoolType, classKey, i) : ''
+          const title = (!area && schoolType && classKey) ? schulliaLbTitle(schoolType, classKey, i) : ''
           if (title) {
             const info = document.createElement('button')
             info.type = 'button'
@@ -1064,37 +1224,137 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
 
       function updateCourseCascade() {
         const bundesland = bundeslandSelect ? String(bundeslandSelect.value || '') : ''
-        const isSachsen = bundesland === 'sachsen'
-        const schulart = schulartSelect ? String(schulartSelect.value || '') : ''
+        const jurisdiction = schulliaRegionalJurisdiction()
+        const isSachsen = bundesland === 'sachsen' && !jurisdiction
+        const regional = window.SchulLiaCourseGenerator && window.SchulLiaCourseCatalog && window.SchulLiaCourseCatalog.curricula &&
+          window.SchulLiaCourseCatalog.curricula[jurisdiction]
+        const hasCurriculum = isSachsen || !!jurisdiction
+        if (regional) updateSchuljahrOptions(regional)
+        if (schulartSelect.dataset.bundesland !== bundesland) {
+          if (hasCurriculum && schulartSelect.dataset.bundesland) pruneCurriculumChips(new Set())
+          const schoolOptions = isSachsen ? [
+            { id: 'gymnasium', label: 'Gymnasium' },
+            { id: 'bgy', label: 'Berufliches Gymnasium' },
+            { id: 'oberschule', label: 'Oberschule' },
+          ] : regional ? Object.entries(regional.schools).map(function (entry) {
+            return { id: entry[0], label: entry[1].label }
+          }) : []
+          replaceSelectOptions(schulartSelect, schoolOptions, 'Schulart wählen')
+          schulartSelect.dataset.bundesland = bundesland
+        }
+        const schulart = String(schulartSelect.value || '')
+        if (schulartWrap) schulartWrap.style.display = hasCurriculum ? 'grid' : 'none'
 
-        if (schulartWrap) schulartWrap.style.display = isSachsen ? 'grid' : 'none'
+        const regionalSchool = regional && Object.hasOwn(regional.schools, schulart) && regional.schools[schulart]
+        const branches = regionalSchool && regionalSchool.branches
+        const branchKey = bundesland + ':' + schulart
+        if (branchSelect.dataset.schoolKey !== branchKey) {
+          const label = regionalSchool && regionalSchool.branchLabel || 'Schulzweig'
+          branchLabel.textContent = label
+          replaceSelectOptions(branchSelect, branches || [], label + ' wählen')
+          branchSelect.dataset.schoolKey = branchKey
+        }
+        branchWrap.style.display = branches ? 'grid' : 'none'
 
-        if (isSachsen && schulart && schulartSelect && schulartSelect.dataset.lastSchulart !== schulart) {
-          rebuildKlasseOptions(schulart)
-          schulartSelect.dataset.lastSchulart = schulart
+        const schoolKey = branchKey + ':' + branchSelect.value
+        const gradeOptions = regional && window.SchulLiaCourseGenerator && window.SchulLiaCourseGenerator.curriculumGradeOptions
+          ? window.SchulLiaCourseGenerator.curriculumGradeOptions(
+            window.SchulLiaCourseCatalog, jurisdiction, schulart, branchSelect.value, schuljahrSelect.value)
+          : (SCHULART_KLASSEN[schulart] || []).map(function (grade) {
+            return { id: grade, label: 'Klasse ' + grade }
+          })
+        const gradeOptionsKey = schoolKey + ':' + gradeOptions.map(function (option) { return option.id + '=' + option.label }).join(',')
+        if (klasseSelect.dataset.optionsKey !== gradeOptionsKey) {
+          const previousGrade = klasseSelect.value
+          const sameSchool = klasseSelect.dataset.schoolKey === schoolKey
+          replaceSelectOptions(klasseSelect, gradeOptions, jurisdiction ? 'Jahrgang wählen' : 'Klasse wählen')
+          if (sameSchool && gradeOptions.some(function (option) { return option.id === previousGrade })) {
+            klasseSelect.value = previousGrade
+          }
+          klasseSelect.dataset.optionsKey = gradeOptionsKey
+          klasseSelect.dataset.schoolKey = schoolKey
         }
 
         const klasse = klasseSelect ? String(klasseSelect.value || '') : ''
-        const showKlasse = isSachsen && !!schulart
+        const showKlasse = hasCurriculum && !!schulart && (!branches || !!branchSelect.value)
         if (klasseWrap) klasseWrap.style.display = showKlasse ? 'grid' : 'none'
+        schuljahrWrap.style.display = jurisdiction && (klasse || (regional && regional.schoolYearBeforeGrade && showKlasse))
+          ? 'grid' : 'none'
+        const gradeKey = schoolKey + ':' + klasse
+        const gradeChanged = klasseSelect.dataset.gradeKey !== gradeKey
+        klasseSelect.dataset.gradeKey = gradeKey
 
         const isOberschule = schulart === 'oberschule'
         const needsZweig = isSachsen && isOberschule && (klasse === '7' || klasse === '8' || klasse === '9')
         if (zweigWrap) zweigWrap.style.display = needsZweig ? 'grid' : 'none'
 
-        const needsKursart = isSachsen && (schulart === 'gymnasium' || schulart === 'bgy') && (klasse === '11' || klasse === '12')
+        const needsKursart = isSachsen && (schulart === 'gymnasium' && (klasse === '11' || klasse === '12') ||
+          schulart === 'bgy' && (klasse === '12' || klasse === '13'))
         if (kursartWrap) kursartWrap.style.display = needsKursart ? 'grid' : 'none'
+
+        if (gradeChanged) {
+          if (!needsZweig || !isOberschule) zweigWrap.querySelectorAll('input:checked').forEach(function (input) { input.checked = false })
+          if (!needsKursart || schulartSelect.dataset.previousSchool !== schoolKey) {
+            kursartWrap.querySelectorAll('input:checked').forEach(function (input) { input.checked = false })
+          }
+          schulartSelect.dataset.previousSchool = schoolKey
+        }
 
         const zweig = getSelectedZweig()
         const kursart = getSelectedKursart()
         const classKey = (isSachsen && schulart) ? schulliaResolveClassKey(schulart, klasse, zweig, kursart) : null
-        const lbCount = classKey ? schulliaLbCount(schulart, classKey) : 0
-        if (lbCount > 0) {
-          renderLbCheckboxes(lbCount, schulart, classKey)
-          if (lbWrap) lbWrap.style.display = 'grid'
-        } else {
-          if (lbGroup) lbGroup.innerHTML = ''
-          if (lbWrap) lbWrap.style.display = 'none'
+        let selection = schulliaRegionalSelection()
+        const starts = selection && selection.differentiationOptions || []
+        const startKey = schoolKey + ':' + starts.map(function (entry) { return entry.id }).join(',')
+        if (differentiationSelect.dataset.optionsKey !== startKey) {
+          replaceSelectOptions(differentiationSelect, starts)
+          differentiationSelect.dataset.optionsKey = startKey
+          selection = schulliaRegionalSelection()
+        }
+        differentiationWrap.style.display = starts.length ? 'grid' : 'none'
+
+        const terms = selection && selection.termOptions || []
+        const termKey = gradeKey + ':' + terms.map(function (entry) { return entry.label }).join(',')
+        if (termSelect.dataset.optionsKey !== termKey) {
+          replaceSelectOptions(termSelect, terms, 'Halbjahr wählen')
+          termSelect.dataset.optionsKey = termKey
+          selection = schulliaRegionalSelection()
+        }
+        termWrap.style.display = terms.length ? 'grid' : 'none'
+
+        const levels = selection ? selection.levelOptions : []
+        const levelKey = gradeKey + ':' + levels.map(function (level) { return level.id + '=' + level.label }).join(',')
+        if (anforderungsniveauSelect.dataset.levelKey !== levelKey) {
+          const previousLevel = anforderungsniveauSelect.value
+          const sameGrade = anforderungsniveauSelect.dataset.gradeKey === gradeKey
+          replaceSelectOptions(anforderungsniveauSelect, levels, 'Niveau wählen')
+          if (sameGrade && levels.some(function (level) { return level.id === previousLevel })) {
+            anforderungsniveauSelect.value = previousLevel
+          }
+          anforderungsniveauSelect.dataset.levelKey = levelKey
+          anforderungsniveauSelect.dataset.gradeKey = gradeKey
+          selection = schulliaRegionalSelection()
+        }
+        anforderungsniveauWrap.style.display = levels.length ? 'grid' : 'none'
+
+        const areas = selection && !selection.needsLevel ? selection.areas : null
+        const lbCount = areas ? areas.length : classKey ? schulliaLbCount(schulart, classKey) : 0
+        const areaKey = jurisdiction
+          ? [gradeKey, schuljahrSelect.value, differentiationSelect.value, termSelect.value, anforderungsniveauSelect.value].join(':')
+          : schoolKey + ':' + classKey
+        if (lbGroup.dataset.areaKey !== areaKey) {
+          renderLbCheckboxes(lbCount, schulart, classKey, areas)
+          lbGroup.dataset.areaKey = areaKey
+        }
+        lbWrap.style.display = lbCount ? 'grid' : 'none'
+        curriculumSource.hidden = !selection || selection.needsTerm
+        if (selection && !selection.needsTerm) {
+          const link = document.createElement('a')
+          link.href = selection.source.url
+          link.target = '_blank'
+          link.rel = 'noopener'
+          link.textContent = selection.source.title
+          curriculumSource.replaceChildren(selection.bands.join(' · ') + ' · ', link, ' · ' + selection.source.pages)
         }
 
         refreshCourseCurriculumFilter()
@@ -1112,6 +1372,12 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
         klasseSelect.addEventListener('change', updateCourseCascade)
         klasseSelect.dataset.bound = '1'
       }
+      for (const select of [branchSelect, schuljahrSelect, differentiationSelect, termSelect, anforderungsniveauSelect]) {
+        if (!select.dataset.bound) {
+          select.addEventListener('change', updateCourseCascade)
+          select.dataset.bound = '1'
+        }
+      }
       const zweigGroup = document.getElementById('courseZweigGroup')
       if (zweigGroup && !zweigGroup.dataset.bound) {
         zweigGroup.addEventListener('change', updateCourseCascade)
@@ -1123,7 +1389,15 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
         kursartGroup.dataset.bound = '1'
       }
       if (lbGroup && !lbGroup.dataset.bound) {
-        lbGroup.addEventListener('change', refreshCourseCurriculumFilter)
+        lbGroup.addEventListener('change', function (event) {
+          const changed = event.target
+          if (changed.checked && changed.dataset.choice) {
+            lbGroup.querySelectorAll('input[name="courseLb"]:checked').forEach(function (input) {
+              if (input !== changed && input.dataset.choice === changed.dataset.choice) input.checked = false
+            })
+          }
+          refreshCourseCurriculumFilter()
+        })
         lbGroup.dataset.bound = '1'
       }
 
@@ -1176,15 +1450,36 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
           const selectedThemes = getSelectedCourseThemes().slice()
           const blockedThemes = getBlockedCourseThemes().slice()
           const targetGroupValue = targetGroup ? String(targetGroup.value || 'fortgeschrittene').trim() : 'fortgeschrittene'
-          const requestedCount = taskCount ? Number.parseInt(taskCount.value || '5', 10) : 5
+          const requestedCount = taskCount ? Number(taskCount.value) : 5
           const curriculumAllowed = computeCurriculumAllowedSet()
 
+          if (schulliaRegionalJurisdiction()) {
+            if (branchWrap.style.display !== 'none' && !branchSelect.value) {
+              window.alert('Bitte die Auswahl „' + branchLabel.textContent + '“ treffen.')
+              return
+            }
+            const selection = schulliaRegionalSelection()
+            if (selection && selection.needsTerm) {
+              window.alert('Bitte das Halbjahr wählen.')
+              return
+            }
+            if (!selection || selection.needsLevel) {
+              window.alert('Bitte Schulart, Jahrgang und gegebenenfalls das Anforderungsniveau wählen.')
+              return
+            }
+          }
+          if (bundeslandSelect.value === 'sachsen' && !schulliaRegionalJurisdiction() && !schulliaSelectedSachsenClassKey()) {
+            window.alert('Bitte Schulart, Klasse und gegebenenfalls Bildungsgang oder Kursart wählen.')
+            return
+          }
           if (!curriculumAllowed && !selectedThemes.length) {
             window.alert('Bitte zuerst mindestens ein Thema hinzufügen.')
             return
           }
           if (curriculumAllowed && curriculumAllowed.size === 0) {
-            window.alert('Für die aktuelle Klassen- und Lernbereichsauswahl sind noch keine Themen freigegeben.')
+            window.alert(schulliaCheckedLbNumbers().length > 0
+              ? 'Für die gewählten Lernbereiche sind 0 passende Aufgaben verfügbar.'
+              : 'Für die aktuelle Klassen- und Lernbereichsauswahl sind noch keine Themen freigegeben.')
             return
           }
 
@@ -1197,7 +1492,7 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
             if (entry.direct) {
               const urls = selectCourseTaskUrls(
                 selectedThemes, blockedThemes,
-                Number.isFinite(requestedCount) ? requestedCount : 5,
+                requestedCount,
                 targetGroupValue, curriculumAllowed
               )
               const url = buildDirectCourseUrl({
@@ -1220,7 +1515,7 @@ const NAVBAR_FIX_SCRIPT = String.raw`<!-- SCHULLIA_NAVBAR_FIX_SCRIPT_START -->
             if (popup) popup.opener = null
             const courseSource = await buildCourseSource(
               selectedThemes, blockedThemes,
-              Number.isFinite(requestedCount) ? requestedCount : 5,
+              requestedCount,
               targetGroupValue, curriculumAllowed
             )
             if (await openLiveEditorWithCourseSource(courseSource, popup)) {
